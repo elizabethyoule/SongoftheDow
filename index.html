@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dow Jones Musical Market</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+        
+        .subtitle {
+            text-align: center;
+            opacity: 0.9;
+            margin-bottom: 30px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            padding: 15px 30px;
+            font-size: 16px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+        
+        #playBtn {
+            background: #4CAF50;
+            color: white;
+        }
+        
+        #playBtn:disabled {
+            background: #cccccc;
+            cursor: not-allowed;
+        }
+        
+        #loadBtn {
+            background: #2196F3;
+            color: white;
+        }
+        
+        #stopBtn {
+            background: #f44336;
+            color: white;
+        }
+        
+        .stocks-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .stock-card {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 15px;
+            border-radius: 10px;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+        
+        .stock-card.playing {
+            border-color: #FFD700;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+            transform: scale(1.05);
+        }
+        
+        .stock-card.positive {
+            background: rgba(76, 175, 80, 0.2);
+        }
+        
+        .stock-card.negative {
+            background: rgba(244, 67, 54, 0.2);
+        }
+        
+        .stock-symbol {
+            font-weight: bold;
+            font-size: 1.2em;
+            margin-bottom: 5px;
+        }
+        
+        .stock-change {
+            font-size: 1.1em;
+            margin: 5px 0;
+        }
+        
+        .stock-note {
+            font-size: 0.9em;
+            opacity: 0.8;
+            margin-top: 5px;
+        }
+        
+        .loading {
+            text-align: center;
+            font-size: 1.2em;
+            padding: 20px;
+        }
+        
+        .error {
+            background: rgba(244, 67, 54, 0.3);
+            padding: 15px;
+            border-radius: 10px;
+            margin: 20px 0;
+            text-align: center;
+        }
+        
+        .info {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 0.95em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 Dow Jones Musical Market 🎵</h1>
+        <p class="subtitle">Each of the 30 Dow companies gets a musical note. Stock performance determines the octave!</p>
+        
+        <div class="info">
+            <strong>How it works:</strong> Each company is assigned a musical note. Stocks that rise play in higher octaves, stocks that fall play in lower octaves. The bigger the change, the more extreme the pitch.<br><br>
+            <strong>Real Data:</strong> Get a free API key from <a href="https://www.alphavantage.co/support/#api-key" target="_blank" style="color: #FFD700;">Alpha Vantage</a> to use live market data. You'll be prompted when you click "Load Market Data". Or use demo data for instant results!
+        </div>
+        
+        <div class="controls">
+            <button id="loadBtn" onclick="loadMarketData()">Load Market Data</button>
+            <button id="playBtn" onclick="playSong()" disabled>Play Song</button>
+            <button id="stopBtn" onclick="stopSong()">Stop</button>
+            <button id="apiKeyBtn" onclick="changeApiKey()" style="background: #FF9800; color: white;">Change API Key</button>
+        </div>
+        
+        <div id="status" class="loading"></div>
+        <div id="stocks" class="stocks-grid"></div>
+    </div>
+
+    <script>
+        // API Configuration
+        let API_KEY = localStorage.getItem('alphaVantageKey') || '';
+        const USE_REAL_DATA = true; // Set to false to use demo data
+        
+        // The 30 Dow Jones companies (as of early 2025)
+        const dowCompanies = [
+            'AAPL', 'MSFT', 'JPM', 'V', 'UNH', 'HD', 'PG', 'JNJ', 'CVX', 'MRK',
+            'ABBV', 'CRM', 'KO', 'PEP', 'MCD', 'CSCO', 'WMT', 'TMO', 'DIS', 'ABT',
+            'ACN', 'NKE', 'DHR', 'VZ', 'ADBE', 'NEE', 'PM', 'TXN', 'BMY', 'LLY'
+        ];
+        
+        // The 12 musical notes
+        const notes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        
+        let stockData = [];
+        let isPlaying = false;
+        let currentTimeout = null;
+        
+        // Assign each company to a note (cycling through the 12 notes)
+        function assignNotes() {
+            return dowCompanies.map((symbol, index) => ({
+                symbol,
+                note: notes[index % 12]
+            }));
+        }
+        
+        // Map stock performance to octave (middle C is octave 4)
+        function performanceToOctave(changePercent) {
+            // Map -5% to +5% range to octaves 2-6
+            // More extreme changes go to more extreme octaves
+            if (changePercent > 5) return 6;
+            if (changePercent > 2) return 5;
+            if (changePercent > 0) return 4;
+            if (changePercent > -2) return 3;
+            if (changePercent > -5) return 2;
+            return 1;
+        }
+        
+        // Generate demo data (since we can't access real-time APIs without authentication)
+        function generateDemoData() {
+            const noteAssignments = assignNotes();
+            return noteAssignments.map(item => {
+                // Generate random performance between -3% and +3%
+                const change = (Math.random() - 0.5) * 6;
+                const octave = performanceToOctave(change);
+                
+                return {
+                    symbol: item.symbol,
+                    note: item.note,
+                    change: change.toFixed(2),
+                    octave: octave,
+                    fullNote: `${item.note}${octave}`
+                };
+            });
+        }
+        
+        // Fetch real stock data from Alpha Vantage
+        async function fetchRealStockData(symbol) {
+            const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${symbol}&apikey=${API_KEY}`;
+            
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if (data['Global Quote'] && data['Global Quote']['10. change percent']) {
+                    const changePercent = parseFloat(data['Global Quote']['10. change percent'].replace('%', ''));
+                    return {
+                        success: true,
+                        change: changePercent
+                    };
+                } else if (data['Note']) {
+                    // API rate limit hit
+                    return { success: false, error: 'rate_limit' };
+                } else {
+                    return { success: false, error: 'no_data' };
+                }
+            } catch (error) {
+                console.error(`Error fetching ${symbol}:`, error);
+                return { success: false, error: 'network' };
+            }
+        }
+        
+        // Fetch all stock data with rate limiting
+        async function fetchAllStockData() {
+            const noteAssignments = assignNotes();
+            const results = [];
+            let failedCount = 0;
+            
+            for (let i = 0; i < noteAssignments.length; i++) {
+                const item = noteAssignments[i];
+                
+                // Update status
+                document.getElementById('status').innerHTML = 
+                    `<div class="loading">Loading ${item.symbol}... (${i + 1}/${noteAssignments.length})</div>`;
+                
+                const result = await fetchRealStockData(item.symbol);
+                
+                if (result.success) {
+                    const octave = performanceToOctave(result.change);
+                    results.push({
+                        symbol: item.symbol,
+                        note: item.note,
+                        change: result.change.toFixed(2),
+                        octave: octave,
+                        fullNote: `${item.note}${octave}`
+                    });
+                } else {
+                    failedCount++;
+                    // Use demo data as fallback
+                    const change = (Math.random() - 0.5) * 6;
+                    const octave = performanceToOctave(change);
+                    results.push({
+                        symbol: item.symbol,
+                        note: item.note,
+                        change: change.toFixed(2),
+                        octave: octave,
+                        fullNote: `${item.note}${octave}`,
+                        isDemoData: true
+                    });
+                    
+                    if (result.error === 'rate_limit') {
+                        // Alpha Vantage free tier allows 25 requests per day, 5 per minute
+                        // If we hit the rate limit, stop and use demo data for rest
+                        document.getElementById('status').innerHTML = 
+                            `<div class="error">⚠️ API rate limit reached. Using demo data for remaining stocks.</div>`;
+                        
+                        // Fill remaining with demo data
+                        for (let j = i + 1; j < noteAssignments.length; j++) {
+                            const remaining = noteAssignments[j];
+                            const change = (Math.random() - 0.5) * 6;
+                            const octave = performanceToOctave(change);
+                            results.push({
+                                symbol: remaining.symbol,
+                                note: remaining.note,
+                                change: change.toFixed(2),
+                                octave: octave,
+                                fullNote: `${remaining.note}${octave}`,
+                                isDemoData: true
+                            });
+                        }
+                        break;
+                    }
+                }
+                
+                // Rate limiting: wait 12 seconds between requests (5 per minute limit)
+                if (i < noteAssignments.length - 1 && result.success) {
+                    await new Promise(resolve => setTimeout(resolve, 12000));
+                }
+            }
+            
+            return { data: results, failedCount };
+        }
+        
+        function promptForApiKey() {
+            const key = prompt(
+                'Enter your Alpha Vantage API key:\n\n' +
+                '1. Get a free key at: https://www.alphavantage.co/support/#api-key\n' +
+                '2. It takes 30 seconds to sign up\n' +
+                '3. Free tier allows 25 requests per day\n\n' +
+                'Leave blank to use demo data instead.'
+            );
+            
+            if (key && key.trim()) {
+                API_KEY = key.trim();
+                localStorage.setItem('alphaVantageKey', API_KEY);
+                return true;
+            }
+            return false;
+        }
+        
+        async function loadMarketData() {
+            // Check if we should use real data and have an API key
+            if (USE_REAL_DATA && !API_KEY) {
+                const hasKey = promptForApiKey();
+                if (!hasKey) {
+                    // User chose demo data
+                    loadDemoData();
+                    return;
+                }
+            }
+            
+            if (USE_REAL_DATA && API_KEY) {
+                await loadRealData();
+            } else {
+                loadDemoData();
+            }
+        }
+        
+        async function loadRealData() {
+            document.getElementById('status').innerHTML = 
+                '<div class="loading">Fetching live market data from Alpha Vantage...<br>' +
+                '<small>This will take several minutes due to API rate limits (5 requests per minute)</small></div>';
+            document.getElementById('stocks').innerHTML = '';
+            document.getElementById('playBtn').disabled = true;
+            
+            const result = await fetchAllStockData();
+            stockData = result.data;
+            
+            displayStocks();
+            
+            const realDataCount = stockData.filter(s => !s.isDemoData).length;
+            const message = realDataCount === stockData.length
+                ? '✅ Live market data loaded successfully!'
+                : `⚠️ Loaded ${realDataCount} stocks with real data, ${stockData.length - realDataCount} with demo data`;
+            
+            document.getElementById('status').innerHTML = `<div class="info">${message}</div>`;
+            document.getElementById('playBtn').disabled = false;
+        }
+        
+        function loadDemoData() {
+            document.getElementById('status').innerHTML = '<div class="loading">Loading demo data...</div>';
+            document.getElementById('stocks').innerHTML = '';
+            document.getElementById('playBtn').disabled = true;
+            
+            // Simulate API call delay
+            setTimeout(() => {
+                stockData = generateDemoData();
+                displayStocks();
+                document.getElementById('status').innerHTML = '<div class="info">✅ Demo data loaded! (Random performance data)</div>';
+                document.getElementById('playBtn').disabled = false;
+            }, 1000);
+        }
+        
+        function displayStocks() {
+            const container = document.getElementById('stocks');
+            container.innerHTML = '';
+            
+            stockData.forEach(stock => {
+                const card = document.createElement('div');
+                card.className = `stock-card ${stock.change >= 0 ? 'positive' : 'negative'}`;
+                card.id = `stock-${stock.symbol}`;
+                
+                const dataLabel = stock.isDemoData ? ' <small>(demo)</small>' : '';
+                
+                card.innerHTML = `
+                    <div class="stock-symbol">${stock.symbol}${dataLabel}</div>
+                    <div class="stock-change">${stock.change > 0 ? '+' : ''}${stock.change}%</div>
+                    <div class="stock-note">Note: ${stock.fullNote}</div>
+                `;
+                
+                container.appendChild(card);
+            });
+        }
+        
+        async function playSong() {
+            if (isPlaying) return;
+            
+            isPlaying = true;
+            document.getElementById('playBtn').disabled = true;
+            document.getElementById('playBtn').textContent = 'Playing...';
+            
+            // Initialize Tone.js
+            await Tone.start();
+            
+            const synth = new Tone.PolySynth(Tone.Synth).toDestination();
+            
+            // Play each stock sequentially
+            for (let i = 0; i < stockData.length; i++) {
+                if (!isPlaying) break;
+                
+                const stock = stockData[i];
+                
+                // Highlight current stock
+                document.querySelectorAll('.stock-card').forEach(card => {
+                    card.classList.remove('playing');
+                });
+                document.getElementById(`stock-${stock.symbol}`).classList.add('playing');
+                
+                // Play the note
+                synth.triggerAttackRelease(stock.fullNote, '8n');
+                
+                // Wait before next note
+                await new Promise(resolve => {
+                    currentTimeout = setTimeout(resolve, 300);
+                });
+            }
+            
+            // Clean up
+            document.querySelectorAll('.stock-card').forEach(card => {
+                card.classList.remove('playing');
+            });
+            
+            isPlaying = false;
+            document.getElementById('playBtn').disabled = false;
+            document.getElementById('playBtn').textContent = 'Play Song';
+        }
+        
+        function stopSong() {
+            isPlaying = false;
+            if (currentTimeout) {
+                clearTimeout(currentTimeout);
+                currentTimeout = null;
+            }
+            document.querySelectorAll('.stock-card').forEach(card => {
+                card.classList.remove('playing');
+            });
+            document.getElementById('playBtn').disabled = false;
+            document.getElementById('playBtn').textContent = 'Play Song';
+        }
+        
+        function changeApiKey() {
+            const currentKey = API_KEY ? `Current key: ${API_KEY.substring(0, 8)}...` : 'No key set';
+            const key = prompt(
+                `${currentKey}\n\n` +
+                'Enter a new Alpha Vantage API key, or leave blank to use demo data:\n\n' +
+                'Get a free key at: https://www.alphavantage.co/support/#api-key'
+            );
+            
+            if (key !== null) {
+                if (key.trim()) {
+                    API_KEY = key.trim();
+                    localStorage.setItem('alphaVantageKey', API_KEY);
+                    alert('API key saved! Click "Load Market Data" to fetch real data.');
+                } else {
+                    API_KEY = '';
+                    localStorage.removeItem('alphaVantageKey');
+                    alert('API key removed. Will use demo data.');
+                }
+            }
+        }
+        
+        // Load demo data on page load
+        window.addEventListener('load', () => {
+            const hasKey = API_KEY ? ' You have an API key saved.' : '';
+            document.getElementById('status').innerHTML = 
+                `<div class="info">Click "Load Market Data" to begin!${hasKey}</div>`;
+        });
+    </script>
+</body>
+</html>
